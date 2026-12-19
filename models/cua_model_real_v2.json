@@ -1,0 +1,43 @@
+{
+  "model_name": "CUASentinel-LOSO-LogReg-v2",
+  "trained_on": {
+    "human_windows": 20,
+    "cua_windows": 33,
+    "human_sites": 5,
+    "cua_sites": 17,
+    "fp_penalty_weight": 25.0
+  },
+  "loso_metrics": {
+    "roc_auc": 0.9939,
+    "max_human_oof_score": 0.0682,
+    "recommended_threshold_zero_fp": 0.5,
+    "tpr_at_0pct_fpr": 0.7273
+  },
+  "external_balabit_zero_shot": {
+    "sessions": 350,
+    "windows": 4048,
+    "stationary_abstentions": 453,
+    "fpr_at_0.50": 0.0,
+    "max_score": 0.3019
+  },
+  "feature_names": [
+    "log_pm_per_click",
+    "teleport_ratio",
+    "path_straightness",
+    "log_mean_speed_vp",
+    "speed_cv",
+    "curvature_std",
+    "idle_drift_ratio",
+    "log_pre_click_hover_ms",
+    "log_click_hold_ms",
+    "click_hold_cv",
+    "log_pm_rate_active_hz",
+    "scroll_burst_ratio",
+    "move_angle_entropy",
+    "immobile_jump_ratio"
+  ],
+  "mean": [1.85679, 0.25365, 0.84162, 3.8151, 1.05551, 0.65794, 0.27184, 4.12381, 3.74805, 0.43883, 2.25268, 0.26606, 1.86637, 0.58627],
+  "std": [1.77867, 0.26376, 0.2042, 0.86893, 0.50926, 0.3276, 0.25269, 1.81181, 0.71385, 0.38887, 2.04944, 0.42736, 0.77589, 0.45409],
+  "weights": [-0.55265, 0.28468, 0.42434, -0.23115, -0.38789, 0.26788, -0.32746, -0.5375, -0.13255, 0.07411, -0.29634, -0.32768, -0.51934, 0.22134],
+  "bias": -1.50639
+}

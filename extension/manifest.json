@@ -1,0 +1,23 @@
+{
+  "manifest_version": 3,
+  "name": "CUA Telemetry Collector (Privacy-Safe)",
+  "version": "1.0.0",
+  "description": "Passively collects site-agnostic, PII-free pointer and timing telemetry across any website for CUA vs. Human research.",
+  "permissions": ["storage", "downloads", "tabs"],
+  "host_permissions": ["<all_urls>"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["collector.js"],
+      "run_at": "document_start",
+      "all_frames": false
+    }
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "CUA Telemetry Collector"
+  }
+}

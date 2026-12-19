@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>CUA Telemetry Collector</title>
+  <style>
+    body {
+      width: 310px;
+      margin: 0;
+      padding: 14px;
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", sans-serif;
+      background: #0f172a;
+      color: #f1f5f9;
+      font-size: 13px;
+    }
+    h1 { font-size: 15px; margin: 0 0 4px 0; display: flex; align-items: center; justify-content: space-between; }
+    .sub { font-size: 11px; color: #94a3b8; margin-bottom: 12px; }
+    .pill { font-size: 10px; padding: 2px 7px; border-radius: 999px; font-weight: 600; }
+    .on { background: rgba(16,185,129,0.2); color: #34d399; border: 1px solid rgba(16,185,129,0.4); }
+    .off { background: rgba(244,63,94,0.2); color: #fb7185; border: 1px solid rgba(244,63,94,0.4); }
+    .card { background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 10px; margin-bottom: 10px; }
+    label { display: block; font-size: 11px; color: #94a3b8; margin-bottom: 4px; }
+    select, input {
+      width: 100%; box-sizing: border-box; padding: 6px 8px; border-radius: 6px;
+      border: 1px solid #475569; background: #0f172a; color: #f8fafc; font-size: 12px; margin-bottom: 8px;
+    }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .stat { background: #0f172a; padding: 8px; border-radius: 8px; text-align: center; border: 1px solid #334155; }
+    .stat .val { font-size: 16px; font-weight: 700; font-family: ui-monospace, monospace; color: #818cf8; }
+    .stat .lbl { font-size: 10px; color: #94a3b8; }
+    button {
+      width: 100%; padding: 8px; border-radius: 8px; border: none; font-weight: 600;
+      font-size: 12px; cursor: pointer; margin-top: 6px;
+    }
+    .btn-primary { background: #4f46e5; color: #fff; }
+    .btn-primary:hover { background: #4338ca; }
+    .btn-sec { background: #334155; color: #e2e8f0; }
+    .btn-danger { background: rgba(244,63,94,0.18); color: #fda4af; border: 1px solid rgba(244,63,94,0.35); }
+    #statusMsg { font-size: 11px; color: #34d399; margin-top: 8px; min-height: 15px; }
+  </style>
+</head>
+<body>
+  <h1>
+    <span>CUA Collector</span>
+    <span id="recBadge" class="pill on">REC ON</span>
+  </h1>
+  <div class="sub">Zero-PII · Hashed hostnames · No typed text or URLs</div>
+
+  <div class="card">
+    <label for="labelSelect">Ground-Truth Class</label>
+    <select id="labelSelect">
+      <option value="cua_agent">cua_agent (AI Computer Use)</option>
+      <option value="human">human (Real Human)</option>
+      <option value="classic_bot">classic_bot (Scripted)</option>
+      <option value="humanized_cua">humanized_cua (Evasive CUA)</option>
+    </select>
+
+    <label for="agentTag">Source / Agent Tag</label>
+    <input id="agentTag" type="text" placeholder="e.g. gemini_cua or human_mac" />
+
+    <button id="toggleRecBtn" class="btn-sec" type="button">Pause Recording</button>
+  </div>
+
+  <div class="grid">
+    <div class="stat">
+      <div id="sessCount" class="val">0</div>
+      <div class="lbl">Sessions</div>
+    </div>
+    <div class="stat">
+      <div id="evCount" class="val">0</div>
+      <div class="lbl">Total Events</div>
+    </div>
+  </div>
+
+  <button id="exportBtn" class="btn-primary" type="button">Export Dataset (.jsonl)</button>
+  <button id="clearBtn" class="btn-danger" type="button">Clear Stored Sessions</button>
+  <div id="statusMsg"></div>
+
+  <script src="popup.js"></script>
+</body>
+</html>
