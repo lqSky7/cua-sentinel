@@ -1,31 +1,68 @@
 /**
- * CUA-Sentinel Drop-In Website SDK (v1.0 — Real-Data LOSO-Trained, Zero-FP Calibrated)
- *
- * Website owners (banks, e-commerce, SaaS) embed this single <script> tag and write
- * their own policy rules on top of the calibrated risk score & abstention flags.
- *
- * Model: CUASentinel-LOSO-LogReg-v1 (14 site-agnostic kinematic features, 25x FP penalty)
- * Validation: Strict Leave-One-Site-Out across 23 live websites -> 0.9932 ROC-AUC, 0.00% FPR @ tau=0.50
- *
- * Usage:
- *   window.CUASentinel.init({
- *     threshold: 0.50, // Site owner chooses aggressiveness (higher = stricter zero-FP)
- *     minClicks: 2,
- *     onScore: ({ score, flagged, abstain, reason, latencyMs, clicks }) => {
- *       if (!abstain && flagged) {
- *         // Your custom policy: triggerStepUpMFA(), showChallenge(), or logOnly()
- *       }
- *     }
- *   });
+ * CUA Sentinel browser detection SDK — model v2.
+ * Explicit initialization; scores and abstentions only, never blocks clicks.
+ * See README.md and models/cua_model_real_v2.json for historical evaluation.
  */
 (function (global) {
+  // BEGIN GENERATED MODEL (scripts/sync-model.mjs)
   const MODEL = {
-    version: "2.0-real-loso-balabit-0fp",
-    mean: [1.85679, 0.25365, 0.84162, 3.8151, 1.05551, 0.65794, 0.27184, 4.12381, 3.74805, 0.43883, 2.25268, 0.26606, 1.86637, 0.58627],
-    std: [1.77867, 0.26376, 0.2042, 0.86893, 0.50926, 0.3276, 0.25269, 1.81181, 0.71385, 0.38887, 2.04944, 0.42736, 0.77589, 0.45409],
-    weights: [-0.55265, 0.28468, 0.42434, -0.23115, -0.38789, 0.26788, -0.32746, -0.5375, -0.13255, 0.07411, -0.29634, -0.32768, -0.51934, 0.22134],
-    bias: -1.50639
+    "version": "CUASentinel-LOSO-LogReg-v2",
+    "mean": [
+      1.85679,
+      0.25365,
+      0.84162,
+      3.8151,
+      1.05551,
+      0.65794,
+      0.27184,
+      4.12381,
+      3.74805,
+      0.43883,
+      2.25268,
+      0.26606,
+      1.86637,
+      0.58627
+    ],
+    "std": [
+      1.77867,
+      0.26376,
+      0.2042,
+      0.86893,
+      0.50926,
+      0.3276,
+      0.25269,
+      1.81181,
+      0.71385,
+      0.38887,
+      2.04944,
+      0.42736,
+      0.77589,
+      0.45409
+    ],
+    "weights": [
+      -0.55265,
+      0.28468,
+      0.42434,
+      -0.23115,
+      -0.38789,
+      0.26788,
+      -0.32746,
+      -0.5375,
+      -0.13255,
+      0.07411,
+      -0.29634,
+      -0.32768,
+      -0.51934,
+      0.22134
+    ],
+    "bias": -1.50639
   };
+  // END GENERATED MODEL
+
+  const DEFAULT_THRESHOLD = 0.50;
+  const DEFAULT_MIN_CLICKS = 3;
+  const UPDATE_EVENT = "cua-sentinel:update";
+  const LISTENER_OPTIONS = { capture: true, passive: true };
 
   function meanArr(a) { return a.length ? a.reduce((s, v) => s + v, 0) / a.length : 0; }
   function stdArr(a) {
@@ -161,88 +198,159 @@
 
   const CUASentinel = {
     _events: [],
-    _start: performance.now(),
+    _start: 0,
     _onScore: null,
-    _threshold: 0.50,
-    _minClicks: 2,
+    _threshold: DEFAULT_THRESHOLD,
+    _minClicks: DEFAULT_MIN_CLICKS,
     _attached: false,
+    _lastResult: null,
+    _counts: { observed: 0, scored: 0, abstained: 0 },
+    _abstentionReasons: {},
 
     init(options = {}) {
-      this._onScore = typeof options.onScore === "function" ? options.onScore : null;
-      if (typeof options.threshold === "number") this._threshold = options.threshold;
-      if (typeof options.minClicks === "number") this._minClicks = options.minClicks;
-      if (this._attached) return;
+      // Omitted options preserve configuration. Passing null explicitly clears
+      // the callback. Validate first so a rejected update cannot partly apply.
+      const has = key => Object.prototype.hasOwnProperty.call(options, key);
+      if (has("onScore") && options.onScore != null && typeof options.onScore !== "function") {
+        throw new TypeError("onScore must be a function or null");
+      }
+      if (has("threshold") && (!Number.isFinite(options.threshold) || options.threshold < 0 || options.threshold > 1)) {
+        throw new RangeError("threshold must be a number between 0 and 1");
+      }
+      if (has("minClicks") && (!Number.isInteger(options.minClicks) || options.minClicks < 2 || options.minClicks > 2000)) {
+        throw new RangeError("minClicks must be an integer between 2 and 2000");
+      }
+      if (has("onScore") && options.onScore !== undefined) this._onScore = options.onScore;
+      if (has("threshold")) this._threshold = options.threshold;
+      if (has("minClicks")) this._minClicks = options.minClicks;
+      if (this._attached) return this;
       this._attached = true;
+      this._start = performance.now();
 
-      let lastMove = 0;
-      const push = (ev) => {
+      let lastMove = -Infinity;
+      // Compatibility for browsers where click is a MouseEvent rather than a
+      // PointerEvent. Remember only the most recent completed pointer gesture.
+      let pendingPointer = null;
+      let lastPointerUp = null;
+      const push = ev => {
         if (this._events.length >= 2000) this._events.shift();
         this._events.push(ev);
       };
+      const point = (ev, e, now) => ({
+        ev, t: now - this._start,
+        x: e.clientX / (global.innerWidth || 1),
+        y: e.clientY / (global.innerHeight || 1),
+        pt: "mouse"
+      });
 
-      window.addEventListener("pointermove", (e) => {
+      global.addEventListener("pointermove", e => {
+        if (e.pointerType !== "mouse") return;
         const now = performance.now();
         if (now - lastMove < 7) return;
         lastMove = now;
-        push({ ev: "pm", t: now - this._start, x: e.clientX / (innerWidth || 1), y: e.clientY / (innerHeight || 1), pt: e.pointerType || "mouse" });
-      }, { capture: true, passive: true });
+        push(point("pm", e, now));
+      }, LISTENER_OPTIONS);
 
-      window.addEventListener("pointerdown", (e) => {
-        push({ ev: "pd", t: performance.now() - this._start, x: e.clientX / (innerWidth || 1), y: e.clientY / (innerHeight || 1), pt: e.pointerType || "mouse" });
-      }, { capture: true, passive: true });
+      global.addEventListener("pointerdown", e => {
+        const now = performance.now();
+        pendingPointer = { id: e.pointerId, type: e.pointerType };
+        lastPointerUp = null;
+        if (e.pointerType === "mouse") push(point("pd", e, now));
+      }, LISTENER_OPTIONS);
 
-      window.addEventListener("pointerup", (e) => {
-        push({ ev: "pu", t: performance.now() - this._start, x: e.clientX / (innerWidth || 1), y: e.clientY / (innerHeight || 1), pt: e.pointerType || "mouse" });
-      }, { capture: true, passive: true });
+      global.addEventListener("pointerup", e => {
+        const now = performance.now();
+        if (pendingPointer && pendingPointer.id === e.pointerId && pendingPointer.type === e.pointerType) {
+          lastPointerUp = { type: e.pointerType, x: e.clientX, y: e.clientY, time: now };
+        } else {
+          lastPointerUp = null;
+        }
+        pendingPointer = null;
+        if (e.pointerType === "mouse") push(point("pu", e, now));
+      }, LISTENER_OPTIONS);
 
-      window.addEventListener("click", (e) => {
-        push({ ev: "cl", t: performance.now() - this._start, x: e.clientX / (innerWidth || 1), y: e.clientY / (innerHeight || 1), d: e.detail, pt: e.pointerType || "mouse" });
-        this.evaluate();
-      }, { capture: true, passive: true });
+      global.addEventListener("pointercancel", e => {
+        if (pendingPointer && pendingPointer.id === e.pointerId) pendingPointer = null;
+        lastPointerUp = null;
+      }, LISTENER_OPTIONS);
 
-      window.addEventListener("wheel", (e) => {
+      global.addEventListener("click", e => {
+        const now = performance.now();
+        // Explicit click modality takes precedence. A matching, recent pointer
+        // release supports older click implementations without pointerType.
+        const fallback = lastPointerUp && now - lastPointerUp.time <= 1000 &&
+          Math.hypot(e.clientX - lastPointerUp.x, e.clientY - lastPointerUp.y) <= 2
+          ? lastPointerUp.type : null;
+        const pointerType = e.pointerType || fallback;
+        lastPointerUp = null;
+        pendingPointer = null;
+        let reason = null;
+        if (!e.detail) reason = "keyboard_navigation";
+        else if (!pointerType) reason = "unknown_pointer_input";
+        else if (pointerType !== "mouse") reason = "non_mouse_input";
+        else push({ ...point("cl", e, now), d: e.detail });
+        this._recordClick(reason, now);
+      }, LISTENER_OPTIONS);
+
+      global.addEventListener("wheel", e => {
         push({ ev: "wh", t: performance.now() - this._start, dy: e.deltaY });
-      }, { capture: true, passive: true });
+      }, LISTENER_OPTIONS);
+      return this;
     },
 
-    evaluate() {
-      const t0 = performance.now();
-      const allClicks = this._events.filter(e => e.ev === "cl");
-      const mouseClicks = allClicks.filter(e => e.d !== 0);
-      const nonMouse = this._events.some(e => e.pt && e.pt !== "mouse");
-
-      let result;
-      if (nonMouse) {
-        result = { score: 0, flagged: false, abstain: true, reason: "non_mouse_input", clicks: mouseClicks.length, latencyMs: performance.now() - t0 };
-      } else if (allClicks.length >= 2 && (allClicks.length - mouseClicks.length) / allClicks.length > 0.3) {
-        result = { score: 0, flagged: false, abstain: true, reason: "keyboard_navigation", clicks: mouseClicks.length, latencyMs: performance.now() - t0 };
-      } else if (mouseClicks.length < this._minClicks) {
-        result = { score: 0, flagged: false, abstain: true, reason: "insufficient_clicks", clicks: mouseClicks.length, latencyMs: performance.now() - t0 };
-      } else {
-        // Stationary repeated-click abstention gate (0/4,048 FP on Balabit human benchmark)
-        const xs = mouseClicks.map(c => c.x), ys = mouseClicks.map(c => c.y);
-        const clickSpan = Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
-        if (clickSpan < 0.03) {
-          result = { score: 0, flagged: false, abstain: true, reason: "stationary_clicks", clicks: mouseClicks.length, latencyMs: performance.now() - t0 };
-          if (this._onScore) this._onScore(result);
-          return result;
+    _recordClick(reason, startedAt) {
+      const mouseClicks = this._events.filter(e => e.ev === "cl");
+      let score = null;
+      if (!reason) {
+        if (mouseClicks.length < this._minClicks) reason = "insufficient_clicks";
+        else {
+          const xs = mouseClicks.map(c => c.x), ys = mouseClicks.map(c => c.y);
+          const clickSpan = Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+          if (clickSpan < 0.03) reason = "stationary_clicks";
+          else score = scoreFeatures(extractFeatures(this._events));
         }
-        const feats = extractFeatures(this._events);
-        const score = scoreFeatures(feats);
-        result = {
-          score: Math.round(score * 10000) / 10000,
-          flagged: score >= this._threshold,
-          abstain: false,
-          reason: score >= this._threshold ? "cua_detected" : "likely_human",
-          clicks: mouseClicks.length,
-          latencyMs: Math.round((performance.now() - t0) * 100) / 100
-        };
       }
-
+      const abstain = score === null;
+      const flagged = !abstain && score >= this._threshold;
+      const latencyMs = performance.now() - startedAt;
+      this._counts.observed++;
+      if (abstain) {
+        this._counts.abstained++;
+        this._abstentionReasons[reason] = (this._abstentionReasons[reason] || 0) + 1;
+      } else this._counts.scored++;
+      const result = Object.freeze({
+        score, flagged, abstain, reason: reason || (flagged ? "cua_detected" : "likely_human"),
+        clicks: mouseClicks.length, latencyMs,
+        // Names used in earlier README examples.
+        abstained: abstain, inferMs: latencyMs,
+        observedClicks: this._counts.observed, scoredClicks: this._counts.scored,
+        abstainedClicks: this._counts.abstained,
+        abstentionRate: this._counts.abstained / this._counts.observed,
+        modelVersion: MODEL.version
+      });
+      this._lastResult = result;
+      // Event subscribers still receive the result if a host callback throws.
+      global.dispatchEvent(new CustomEvent(UPDATE_EVENT, { detail: result }));
       if (this._onScore) this._onScore(result);
       return result;
+    },
+
+    // Snapshot only: inspection must not count the same click twice.
+    evaluate() { return this._lastResult; },
+
+    getState() {
+      const { observed, scored, abstained } = this._counts;
+      return {
+        initialized: this._attached,
+        modelVersion: MODEL.version,
+        threshold: this._threshold, minClicks: this._minClicks,
+        observedClicks: observed, scoredClicks: scored, abstainedClicks: abstained,
+        abstentionRate: observed ? abstained / observed : null,
+        abstentionReasons: { ...this._abstentionReasons },
+        lastResult: this._lastResult ? { ...this._lastResult } : null
+      };
     }
   };
 
-  global.CUASentinel = CUASentinel;
+  if (!global.CUASentinel) global.CUASentinel = CUASentinel;
 })(window);

@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CUA Sentinel · Local demo</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: clamp(1rem, 5vw, 3rem); min-height: 100vh; background: #f5f7fa; color: #182338; font: 16px/1.55 system-ui, sans-serif; }
+    main { max-width: 58rem; margin: auto; }
+    h1 { margin-bottom: 0; letter-spacing: -.035em; font-size: 2.25rem; }
+    p { margin-block: .6rem; }
+    .small { color: #46566e; }
+    section { margin-block: 1.5rem; background: #fff; padding: clamp(1rem, 4vw, 2rem); border: 1px solid #d9e0eb; border-radius: 1rem; }
+    .actions { display: flex; flex-wrap: wrap; gap: 1rem; justify-content: space-between; }
+    button { min-height: 48px; min-width: 90px; flex: 1; padding: .7rem 1.1rem; color: #fff; background: #264d97; border: 0; border-radius: .65rem; font: inherit; cursor: pointer; }
+    button:hover { background: #163674; }
+    button:focus-visible { outline: 3px solid #ad5b00; outline-offset: 3px; }
+    dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 1rem; }
+    dt { color: #46566e; } dd { margin: 0; font-weight: 650; font-size: 1.3rem; overflow-wrap: anywhere; }
+    pre { padding: .8rem; background: #eef2f8; border-radius: .5rem; overflow: auto; font-size: .85rem; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>CUA Sentinel</h1>
+  <p class="small">Local SDK integration demo · detection, not blocking</p>
+  <section>
+    <h2>Try the SDK</h2>
+    <p>Use these ordinary controls with a mouse or keyboard. The SDK reports each click, even when it does not have sufficient evidence to score. Nothing is sent to a server.</p>
+    <div class="actions">
+      <button type="button" id="first">Choose A</button>
+      <button type="button" id="second">Choose B</button>
+      <button type="button" id="third">Choose C</button>
+    </div>
+    <p id="control-status" role="status">No action chosen.</p>
+  </section>
+  <section aria-labelledby="results-heading">
+    <h2 id="results-heading">Live page results</h2>
+    <p id="status" role="status">Waiting for SDK.</p>
+    <dl>
+      <div><dt>Score</dt><dd id="score">—</dd></div>
+      <div><dt>Observed clicks</dt><dd id="observed">0</dd></div>
+      <div><dt>Scored clicks</dt><dd id="scored">0</dd></div>
+      <div><dt>Abstentions</dt><dd id="abstained">0</dd></div>
+      <div><dt>Abstention rate</dt><dd id="rate">—</dd></div>
+    </dl>
+    <p class="small">An abstention is not evidence of human activity. A score is not a calibrated probability.</p>
+    <details><summary>Latest result</summary><pre id="result">No click observed yet.</pre></details>
+  </section>
+</main>
+<script src="../sdk/cua-sentinel-sdk.js"></script>
+<script>
+  const byId = id => document.getElementById(id);
+  for (const name of ['first', 'second', 'third']) {
+    byId(name).addEventListener('click', () => {
+      byId('control-status').textContent = 'Selected ' + byId(name).textContent.slice(-1) + '.';
+    });
+  }
+  window.CUASentinel.init({
+    onScore(result) {
+      byId('status').textContent = result.abstain ? 'Not scored: ' + result.reason : result.flagged ? 'Potential CUA activity' : 'Not flagged';
+      byId('score').textContent = result.score === null ? '—' : result.score.toFixed(3);
+      byId('observed').textContent = result.observedClicks;
+      byId('scored').textContent = result.scoredClicks;
+      byId('abstained').textContent = result.abstainedClicks;
+      byId('rate').textContent = (result.abstentionRate * 100).toFixed(1) + '%';
+      byId('result').textContent = JSON.stringify(result, null, 2);
+    }
+  });
+  byId('status').textContent = 'SDK initialized. Waiting for the first click.';
+</script>
+</body>
+</html>
